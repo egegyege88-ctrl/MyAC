@@ -1,0 +1,46 @@
+name: build
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: prepare
+        run: |
+          mkdir -p src/main/java/me/ac src/main/resources
+          mv Main.java Checks.java src/main/java/me/ac/
+          cat > src/main/resources/plugin.yml <<'EOF'
+          name: MyAC
+          version: 1.0
+          main: me.ac.Main
+          api-version: '1.16'
+          commands:
+            spec: {permission: myac.staff}
+            check: {usage: '/check <nick> <reason>', permission: myac.staff}
+            uncheck: {permission: myac.staff}
+            cheater: {permission: myac.admin}
+            setprova: {permission: myac.admin}
+            vl: {permission: myac.staff}
+            alerts: {permission: myac.staff}
+          permissions:
+            myac.staff: {default: op}
+            myac.admin: {default: op}
+            myac.bypass: {default: false}
+          EOF
+          cat > src/main/resources/config.yml <<'EOF'
+          punish: none
+          kick-at: 30
+          max-reach: 3.6
+          max-cps: 18
+          ban-command: 'ban %player% Читы'
+          leave-command: 'ban %player% Выход во время проверки'
+          EOF
+      - run: mvn -B package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyAC
+          path: target/*.jar
