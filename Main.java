@@ -1,5 +1,7 @@
 package me.ac;
 
+import net.md_5.bungee.api.chat.ClickEvent;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.*;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
@@ -32,8 +34,18 @@ public class Main extends JavaPlugin implements Listener {
 
     void staff(String msg) {
         for (Player p : Bukkit.getOnlinePlayers())
-            if (p.hasPermission("myac.staff") && !muted.contains(p.getUniqueId()))
+            if (p.isOp() && !muted.contains(p.getUniqueId()))
                 p.sendMessage("§c[AC] §f" + msg);
+        getLogger().info(ChatColor.stripColor(msg));
+    }
+
+    // уведомление о подозрительном игроке, по клику открывается слежка
+    void alert(Player suspect, String msg) {
+        TextComponent text = new TextComponent(TextComponent.fromLegacyText("§c[AC] §f" + msg + " §a[следить]"));
+        text.setClickEvent(new ClickEvent(ClickEvent.Action.RUN_COMMAND, "/spec " + suspect.getName()));
+        for (Player p : Bukkit.getOnlinePlayers())
+            if (p.isOp() && p != suspect && !muted.contains(p.getUniqueId()))
+                p.spigot().sendMessage(text);
         getLogger().info(ChatColor.stripColor(msg));
     }
 

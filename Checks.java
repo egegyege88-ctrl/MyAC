@@ -20,6 +20,7 @@ public class Checks implements Listener {
         long exemptUntil = System.currentTimeMillis() + 3000, lastHit;
         UUID lastTarget;
         int air, rising, speed, noFall;
+        long lastAlert;
     }
     private final Main plugin;
     private final Map<UUID, Data> data = new HashMap<>();
@@ -43,7 +44,15 @@ public class Checks implements Listener {
 
     private void flag(Player p, String check, String detail) {
         int v = get(p).vl.merge(check, 1, Integer::sum);
-        if (v % 5 == 0) plugin.staff(p.getName() + " §c" + check + " §7x" + v + " (" + detail + ")");
+        Data d = get(p);
+        long now = System.currentTimeMillis();
+        // пишем со второго нарушения, не чаще раза в 3 секунды на игрока
+        if (v >= 2 && now - d.lastAlert > 3000) {
+            d.lastAlert = now;
+            boolean moving = check.equals("Fly") || check.equals("Speed") || check.equals("NoFall");
+            plugin.alert(p, p.getName() + (moving ? " странно двигается" : " ведёт себя странно")
+                    + " §7(" + check + " x" + v + ", " + detail + ")");
+        }
         int total = get(p).vl.values().stream().mapToInt(Integer::intValue).sum();
         if (total >= plugin.getConfig().getInt("kick-at") && "kick".equals(plugin.getConfig().getString("punish"))) {
             get(p).vl.clear();
