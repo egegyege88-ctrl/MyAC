@@ -18,9 +18,20 @@ public class Main extends JavaPlugin implements Listener {
     final Map<UUID, GameMode> specMode = new HashMap<>();
     final Set<UUID> muted = new HashSet<>();
     Checks checks;
+    final Set<UUID> iced = new HashSet<>();
+    final Set<UUID> vanished = new HashSet<>();
+    final Map<UUID, Long> reportTime = new HashMap<>();
 
     @Override public void onEnable() {
         saveDefaultConfig();
+        for (String name : new String[]{"report", "vanish", "sc", "suspects", "confess", "freeze"}) {
+            Bukkit.getCommandMap().register("myac", new Command(name) {
+                @Override public boolean execute(CommandSender s, String label, String[] a) {
+                    extra(s, getName(), a);
+                    return true;
+                }
+            });
+        }
         checks = new Checks(this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(checks, this);
@@ -47,6 +58,72 @@ public class Main extends JavaPlugin implements Listener {
             if (p.isOp() && p != suspect && !muted.contains(p.getUniqueId()))
                 p.spigot().sendMessage(text);
         getLogger().info(ChatColor.stripColor(msg));
+    }
+
+    void extra(CommandSender s, String cmd, String[] a) {
+        if (!cmd.equals("report") && !cmd.equals("confess") && !s.isOp()) {
+            s.sendMessage("§cНет прав");
+            return;
+        }
+        if (cmd.equals("suspects")) {
+            s.sendMessage("§eПодозреваемые:");
+            for (Player p : Bukkit.getOnlinePlayers())
+                if (!checks.info(p).equals("чисто")) s.sendMessage("§f" + p.getName() + " §7" + checks.info(p));
+            return;
+        }
+        if (cmd.equals("sc")) {
+            if (a.length == 0) { s.sendMessage("§c/sc текст"); return; }
+            for (Player p : Bukkit.getOnlinePlayers())
+                if (p.isOp()) p.sendMessage("§b[STAFF] " + s.getName() + ": §f" + String.join(" ", a));
+            return;
+        }
+        if (!(s instanceof Player)) return;
+        Player me = (Player) s;
+        if (cmd.equals("vanish")) {
+            boolean on = !vanished.remove(me.getUniqueId());
+            if (on) vanished.add(me.getUniqueId());
+            for (Player p : Bukkit.getOnlinePlayers()) {
+                if (on && !p.isOp()) p.hidePlayer(this, me);
+                else p.showPlayer(this, me);
+            }
+            s.sendMessage(on ? "§aТы невидим" : "§eТы снова виден");
+        } else if (cmd.equals("confess")) {
+            if (checked.remove(me.getUniqueId()) == null) { s.sendMessage("§cТы не на проверке"); return; }
+            Date until = new Date(System.currentTimeMillis() + 7L * 24 * 60 * 60 * 1000);
+            Bukkit.getBanList(BanList.Type.NAME).addBan(me.getName(), "Признался в читах", until, "MyAC");
+            staff(me.getName() + " признался, бан на 7 дней");
+            me.kickPlayer("Бан на 7 дней: признание в читах");
+        } else if (a.length == 0) {
+            s.sendMessage(cmd.equals("report") ? "§c/report ник причина" : "§c/freeze ник");
+        } else {
+            Player t = Bukkit.getPlayerExact(a[0]);
+            if (t == null || t == me) { s.sendMessage("§cИгрок не найден"); return; }
+            if (cmd.equals("freeze")) {
+                boolean on = !iced.remove(t.getUniqueId());
+                if (on) iced.add(t.getUniqueId());
+                t.sendMessage(on ? "§cТебя заморозили" : "§aТебя разморозили");
+                staff(s.getName() + (on ? " заморозил " : " разморозил ") + t.getName());
+            } else {
+                if (a.length < 2) { s.sendMessage("§c/report ник причина"); return; }
+                long now = System.currentTimeMillis();
+                if (now - reportTime.getOrDefault(me.getUniqueId(), 0L) < 60000) {
+                    s.sendMessage("§cПодожди минуту");
+                    return;
+                }
+                reportTime.put(me.getUniqueId(), now);
+                alert(t, "Жалоба от " + me.getName() + " на " + t.getName() + ": "
+                        + String.join(" ", Arrays.copyOfRange(a, 1, a.length)));
+                s.sendMessage("§aЖалоба отправлена");
+            }
+        }
+    }
+
+    @EventHandler public void join(PlayerJoinEvent e) {
+        if (e.getPlayer().isOp()) return;
+        for (UUID id : vanished) {
+            Player v = Bukkit.getPlayer(id);
+            if (v != null) e.getPlayer().hidePlayer(this, v);
+        }
     }
 
     void stopSpec(Player p) {
@@ -127,7 +204,7 @@ public class Main extends JavaPlugin implements Listener {
     }
 
     // ---- заморозка на проверке ----
-    boolean frozen(Player p) { return checked.containsKey(p.getUniqueId()); }
+    boolean frozen(Player p) { return checked.containsKey(p.getUniqueId()) || iced.contains(p.getUniqueId()); }
 
     @EventHandler public void move(PlayerMoveEvent e) {
         if (!frozen(e.getPlayer())) return;
@@ -136,7 +213,7 @@ public class Main extends JavaPlugin implements Listener {
     }
     @EventHandler public void command(PlayerCommandPreprocessEvent e) {
         String m = e.getMessage().toLowerCase();
-        if (frozen(e.getPlayer()) && !m.startsWith("/msg ") && !m.startsWith("/r ")) e.setCancelled(true);
+        if (frozen(e.getPlayer()) && !m.startsWith("/msg ") && !m.startsWith("/r ") && !m.equals("/confess")) e.setCancelled(true);
     }
     @EventHandler public void breakB(BlockBreakEvent e) { if (frozen(e.getPlayer())) e.setCancelled(true); }
     @EventHandler public void place(BlockPlaceEvent e) { if (frozen(e.getPlayer())) e.setCancelled(true); }
@@ -149,6 +226,8 @@ public class Main extends JavaPlugin implements Listener {
         Player p = e.getPlayer();
         stopSpec(p);
         checks.remove(p);
+        iced.remove(p.getUniqueId());
+        vanished.remove(p.getUniqueId());
         if (checked.remove(p.getUniqueId()) != null) {
             staff(p.getName() + " вышел во время проверки!");
             Bukkit.dispatchCommand(Bukkit.getConsoleSender(),
